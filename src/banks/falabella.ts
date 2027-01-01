@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import type { BankMovement, BankScraper, CreditCardBalance, MovementSource, ScrapeResult, ScraperOptions } from "../types.js";
 import { MOVEMENT_SOURCE } from "../types.js";
 import { DebugLog, delay, deduplicateAcrossSources, deduplicateMovements, findChrome, monthYearLabel, normalizeDate, normalizeOwner, normalizeInstallments, parseChileanAmount } from "../utils.js";
@@ -91,26 +91,30 @@ async function login(page: Page, rut: string, password: string, debugLog: string
   // Fill RUT
   debugLog.push("3. Filling RUT...");
   progress("Ingresando RUT...");
-  const rutInput = page.getByRole("textbox", { name: "RUT", exact: true })
-    .or(page.locator('input[name*="rut"], input[id*="rut"], input[placeholder*="RUT"]').first());
+  // The homepage also has a loan simulator with its own RUT input, so target the login field specifically
+  const rutInput = page.locator('input#document, input[name="document"], input[name*="rut"], input[id*="rut"]').first();
+  // The field has maxlength=10: a RUT with dots would be truncated
+  const cleanRut = rut.replace(/[^0-9kK]/g, "");
+  const dashedRut = `${cleanRut.slice(0, -1)}-${cleanRut.slice(-1)}`;
   try {
-    await rutInput.fill(rut, { timeout: 10000 });
+    await rutInput.fill(dashedRut, { timeout: 10000 });
   } catch {
     const ss = (await page.screenshot()).toString("base64");
     return { success: false, error: "No se encontró campo de RUT", screenshot: ss };
   }
   await delay(1000);
 
-  // Advance to password step (Falabella uses two-step modal)
-  await page.keyboard.press("Enter");
-  debugLog.push("  Pressed Enter to advance to password step");
-  await delay(2000);
+  // RUT and password normally share one form; only advance if the password is on a second step
+  const pwdInput = page.locator('input#pass, input[type="password"]').first();
+  if (!(await pwdInput.isVisible().catch(() => false))) {
+    await page.keyboard.press("Enter");
+    debugLog.push("  Pressed Enter to advance to password step");
+    await delay(2000);
+  }
 
   // Fill password
   debugLog.push("4. Filling password...");
   progress("Ingresando clave...");
-  const pwdInput = page.locator('input[type="password"]').first()
-    .or(page.getByRole("textbox", { name: /[Cc]lave/ }).first());
   try {
     await pwdInput.fill(password, { timeout: 10000 });
   } catch {
@@ -123,8 +127,8 @@ async function login(page: Page, rut: string, password: string, debugLog: string
   debugLog.push("5. Submitting login...");
   progress("Iniciando sesión...");
   // Try clicking submit button, fallback to Enter
-  const submitBtn = page.locator('button[type="submit"], input[type="submit"]').first()
-    .or(page.getByRole("button", { name: /ingresar|entrar|btn-md/i }).first());
+  const submitBtn = page.locator("form").filter({ has: page.locator('input[type="password"]') })
+    .locator('button[type="submit"], input[type="submit"]').first();
   try {
     await submitBtn.click({ timeout: 3000 });
   } catch {
@@ -374,6 +378,33 @@ async function paginateAccountMovements(page: Page, debugLog: string[]): Promise
 
 // ─── CMR credit card ────────────────────────────────────────────
 
+/**
+ * Find the CMR product card on the dashboard.
+ * Selectors are tried one by one: joining them with .or() matches several elements at once,
+ * and isVisible() then throws a strict mode violation that looks like "card not found".
+ */
+async function findCmrCard(page: Page, debugLog: string[], timeoutMs = 15_000): Promise<Locator | null> {
+  // Require card digits or a brand so the "CMR Falabella" header logo doesn't match
+  const candidates: Array<[string, Locator]> = [
+    ["cardDetail id", page.locator("[id^='cardDetail']").filter({ hasText: /CMR/i }).first()],
+    ["link name", page.getByRole("link", { name: /CMR[\s\S]*\d{4}/i }).first()],
+    ["card text", page.getByText(/CMR\s+(Mastercard|Visa)/i).first()],
+    ["cardDetail id (no text)", page.locator("[id^='cardDetail']").first()],
+  ];
+
+  const deadline = Date.now() + timeoutMs;
+  do {
+    for (const [name, locator] of candidates) {
+      if (await locator.isVisible().catch(() => false)) {
+        debugLog.push(`  [CMR] Card found via ${name}`);
+        return locator;
+      }
+    }
+    await delay(500);
+  } while (Date.now() < deadline);
+  return null;
+}
+
 async function scrapeCreditCard(page: Page, debugLog: string[], doScreenshots: boolean, progress: (s: string) => void, ownerFilter: string): Promise<{ movements: BankMovement[]; creditCard: CreditCardBalance }> {
   const creditCard: CreditCardBalance = { label: "CMR" };
   const allMovements: BankMovement[] = [];
@@ -386,11 +417,8 @@ async function scrapeCreditCard(page: Page, debugLog: string[], doScreenshots: b
   if (cupoData) Object.assign(creditCard, cupoData);
 
   // Click on CMR product card
-  const cmrLink = page.getByRole("link", { name: /CMR/ }).first()
-    .or(page.locator("#cardDetail0, [id^='cardDetail']").first())
-    .or(page.locator("a, button, div").filter({ hasText: /CMR/i }).first());
-
-  if (!(await cmrLink.isVisible({ timeout: 5000 }).catch(() => false))) {
+  const cmrLink = await findCmrCard(page, debugLog);
+  if (!cmrLink) {
     debugLog.push("  [CMR] No CMR card found on dashboard");
     return { movements: [], creditCard };
   }

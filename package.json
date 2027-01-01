@@ -23,6 +23,7 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "start": "node dist/cli.js",
+    "start:api": "node dist/server.js",
     "prepare": "npm run build",
     "test": "vitest run",
     "test:watch": "vitest"
