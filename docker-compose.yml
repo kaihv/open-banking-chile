@@ -1,0 +1,20 @@
+services:
+  api:
+    build: .
+    image: open-banking-chile-api
+    restart: unless-stopped
+    # Only reachable from this machine. Put an HTTPS proxy in front before exposing it.
+    ports:
+      - "127.0.0.1:${API_PORT:-3000}:3000"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+      CHROME_PATH: /usr/bin/chromium
+    # Mounted instead of env_file so passwords with "$" or quotes are read exactly like in the CLI
+    volumes:
+      - ./.env:/app/.env:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2g

@@ -366,6 +366,39 @@ interface BankScraper {
 }
 ```
 
+## API HTTP con Docker
+
+Un scrape puede tardar minutos, así que la API trabaja con jobs: creas uno, recibes un `jobId` y consultas su estado.
+
+```bash
+# Agregar una API key a .env (obligatoria) y levantar
+printf '\nAPI_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
+docker compose up -d --build
+
+# Crear un job (usa tu API key)
+curl -X POST http://localhost:3000/jobs \
+  -H "Authorization: Bearer $API_KEY" -d '{"bank":"falabella"}'
+# → 202 {"jobId":"…","bank":"falabella","status":"running",…}
+
+# Consultar estado y resultado
+curl http://localhost:3000/jobs/<jobId> -H "Authorization: Bearer $API_KEY"
+```
+
+| Endpoint | Descripción |
+|---|---|
+| `GET /health` | Estado del servicio (sin API key) |
+| `GET /banks` | Bancos y si tienen credenciales configuradas |
+| `POST /jobs` | Crea un job. Body: `bank` y, opcional, `owner` (`T`, `A` o `B`). Si el banco ya tiene un job activo, devuelve ese mismo |
+| `GET /jobs` | Lista de jobs, sin resultados |
+| `GET /jobs/:id` | Estado (`queued`, `running`, `succeeded`, `failed`, `cancelled`), `progress` y `result` |
+| `DELETE /jobs/:id` | Cancela un job activo o borra uno terminado |
+
+- Las credenciales se leen de `.env` en el servidor; nunca se envían por HTTP.
+- Los jobs viven solo en memoria: se borran a los 60 minutos (`JOB_TTL_MIN`) o al reiniciar.
+- El puerto queda abierto solo en `127.0.0.1`. Para exponerlo, usa un proxy con HTTPS.
+- Si un banco pide 2FA, apruébalo en tu teléfono mientras el job está en `running`.
+- El CAPTCHA de Cencosud requiere una ventana visible, por lo que no se puede resolver desde el contenedor.
+
 ## Automatización (cron)
 
 ```bash
