@@ -1,7 +1,7 @@
 import type { Page } from "puppeteer-core";
 import type { AccountBalance, BankMovement, BankScraper, CreditCardBalance, ScrapeResult, ScraperOptions } from "../types.js";
 import { MOVEMENT_SOURCE } from "../types.js";
-import { closePopups, delay, formatRut, parseChileanAmount, normalizeDate, deduplicateMovements, normalizeInstallments } from "../utils.js";
+import { closePopups, delay, formatRut, parseChileanAmount, normalizeDate, deduplicateMovements, normalizeInstallments, withCardMovements } from "../utils.js";
 import { runScraper } from "../infrastructure/scraper-runner.js";
 import type { BrowserSession } from "../infrastructure/browser.js";
 import { detect2FA, waitFor2FA } from "../actions/two-factor.js";
@@ -258,13 +258,14 @@ async function scrapeItau(session: BrowserSession, options: ScraperOptions): Pro
 
   const deduplicatedAccount = deduplicateMovements(accountMovements);
 
-  debugLog.push(`9. Total: ${deduplicatedAccount.length} account movements`);
-  progress(`Listo — ${deduplicatedAccount.length} movimientos totales`);
+  const creditCards = withCardMovements(tcResult.creditCards, tcResult.movements);
+  debugLog.push(`9. Total: ${deduplicatedAccount.length} account + ${tcResult.movements.length} TC movements`);
+  progress(`Listo — ${deduplicatedAccount.length + tcResult.movements.length} movimientos totales`);
   await doSave(page, "05-final");
   const ss = doScreenshots ? (await page.screenshot({ encoding: "base64" })) as string : undefined;
 
   const accounts: AccountBalance[] = [{ balance, movements: deduplicatedAccount }];
-  return { success: true, bank, accounts, creditCards: tcResult.creditCards.length > 0 ? tcResult.creditCards : undefined, screenshot: ss, debug: debugLog.join("\n") };
+  return { success: true, bank, accounts, creditCards, screenshot: ss, debug: debugLog.join("\n") };
 }
 
 // ─── Export ──────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 import type { Page } from "puppeteer-core";
 import type { BankMovement, BankScraper, ScrapeResult, ScraperOptions, CreditCardBalance, MovementSource } from "../types.js";
 import { MOVEMENT_SOURCE } from "../types.js";
-import { closePopups, delay, parseChileanAmount, normalizeDate, deduplicateMovements } from "../utils.js";
+import { closePopups, delay, parseChileanAmount, normalizeDate, deduplicateMovements, withCardMovements } from "../utils.js";
 import { runScraper } from "../infrastructure/scraper-runner.js";
 import type { BrowserSession } from "../infrastructure/browser.js";
 
@@ -624,7 +624,8 @@ async function scrapeBice(session: BrowserSession, options: ScraperOptions): Pro
   progress(`Listo — ${deduplicated.length} movimientos totales`);
 
   // ── Credit card movements ─────────────────────────────────────
-  let creditCards: CreditCardBalance[] | undefined;
+  const creditCards: CreditCardBalance[] = [];
+  const cardMovements: BankMovement[] = [];
   debugLog.push("TC: Starting credit card extraction...");
   progress("Extrayendo movimientos de tarjeta de crédito...");
 
@@ -645,13 +646,13 @@ async function scrapeBice(session: BrowserSession, options: ScraperOptions): Pro
     // Extract credit card balance info
     const ccInfo = await extractCreditCardInfo(activePage, debugLog);
     if (ccInfo.balance) {
-      creditCards = [ccInfo.balance];
+      creditCards.push(ccInfo.balance);
     }
 
     // Extract unbilled movements (default tab: "Movimientos no facturados")
     const unbilled = await extractTcMovementsFromPage(activePage, MOVEMENT_SOURCE.credit_card_unbilled);
     debugLog.push(`TC: Unbilled movements: ${unbilled.length}`);
-    movements.push(...unbilled);
+    cardMovements.push(...unbilled);
 
     // Extract billed movements if BICE_MONTHS is set
     const tcMonths = Math.min(Math.max(parseInt(process.env.BICE_MONTHS || "0", 10) || 0, 0), 11);
@@ -672,7 +673,7 @@ async function scrapeBice(session: BrowserSession, options: ScraperOptions): Pro
           await delay(2000);
           const billed = await extractTcMovementsFromPage(activePage, MOVEMENT_SOURCE.credit_card_billed);
           debugLog.push(`TC: Billed period ${i + 1}: ${billed.length} movements`);
-          movements.push(...billed);
+          cardMovements.push(...billed);
         }
       }
     }
@@ -680,14 +681,14 @@ async function scrapeBice(session: BrowserSession, options: ScraperOptions): Pro
     debugLog.push("TC: Could not navigate to credit card section");
   }
 
-  const finalMovements = deduplicateMovements(movements);
-  debugLog.push(`  Final total: ${finalMovements.length} movements (${deduplicated.length} account + ${finalMovements.length - deduplicated.length} TC)`);
-  progress(`Listo — ${finalMovements.length} movimientos totales`);
+  const total = deduplicated.length + cardMovements.length;
+  debugLog.push(`  Final total: ${total} movements (${deduplicated.length} account + ${cardMovements.length} TC)`);
+  progress(`Listo — ${total} movimientos totales`);
 
   await doSave(activePage, "07-final");
   const ss = doScreenshots ? (await activePage.screenshot({ encoding: "base64", fullPage: true })) as string : undefined;
 
-  return { success: true, bank, accounts: [{ balance: balance || undefined, movements: finalMovements }], creditCards: creditCards, screenshot: ss, debug: debugLog.join("\n") };
+  return { success: true, bank, accounts: [{ balance: balance || undefined, movements: deduplicated }], creditCards: withCardMovements(creditCards, cardMovements), screenshot: ss, debug: debugLog.join("\n") };
 }
 
 // ─── Export ──────────────────────────────────────────────────────

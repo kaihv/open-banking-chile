@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { MOVEMENT_SOURCE } from "../types.js";
 import {
   isSaldoInicial,
+  parseSantanderCard,
   normalizeSantanderCheckingApiMovements,
   normalizeSantanderUnbilledApiMovements,
   normalizeSantanderBilledApiMovements,
@@ -339,5 +340,31 @@ describe("normalizeSantanderBilledApiMovements", () => {
   it("skips captures with missing nested path", () => {
     expect(normalizeSantanderBilledApiMovements([{}])).toEqual([]);
     expect(normalizeSantanderBilledApiMovements([{ DATA: {} }])).toEqual([]);
+  });
+});
+
+// ─── parseSantanderCard ──────────────────────────────────────────
+
+describe("parseSantanderCard", () => {
+  const text = [
+    "Tarjetas", "MOVIMIENTOS FACTURADOS", "MASTERCARD GOLD", "Cupo Disponible", "$900.000", "* 1234 ", "USD 120,50",
+    "Cupo en Pesos", "Disponible", "$900.000", "Utilizado", "$100.000", "Autorizado", "$1.000.000", " PAGAR",
+    "Cupo en Dólares", "Disponible", "USD 120,50", "Utilizado", "USD 9,50", "Autorizado", "USD 130,00",
+  ].join("\n");
+
+  it("reads the label and both limits", () => {
+    expect(parseSantanderCard(text)).toEqual({
+      label: "Mastercard Gold ****1234",
+      national: { used: 100000, available: 900000, total: 1000000 },
+      international: { used: 9.5, available: 120.5, total: 130, currency: "USD" },
+    });
+  });
+
+  it("omits limits that are not shown", () => {
+    expect(parseSantanderCard("VISA\n* 1234\n")).toEqual({ label: "Visa ****1234" });
+  });
+
+  it("returns null when there is no card", () => {
+    expect(parseSantanderCard("Mis Tarjetas de Crédito")).toBeNull();
   });
 });

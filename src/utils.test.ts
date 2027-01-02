@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { DebugLog, deduplicateMovements } from "./utils.js";
+import { DebugLog, deduplicateMovements, withCardMovements } from "./utils.js";
 import { MOVEMENT_SOURCE } from "./types.js";
 import type { BankMovement } from "./types.js";
 
@@ -116,5 +116,29 @@ describe("deduplicateMovements", () => {
     const b = movement({ description: "B", balance: 200 });
     const result = deduplicateMovements([a, b, a]);
     expect(result.map((m) => m.description)).toEqual(["A", "B"]);
+  });
+});
+
+// ─── withCardMovements ───────────────────────────────────────────
+
+describe("withCardMovements", () => {
+  const mov: BankMovement = {
+    date: "01-01-2027", description: "COMPRA", amount: -1000, balance: 0, source: MOVEMENT_SOURCE.credit_card_billed,
+  };
+
+  it("returns undefined when there is no card data", () => {
+    expect(withCardMovements([], [])).toBeUndefined();
+  });
+
+  it("keeps movements even if the card details were not found", () => {
+    expect(withCardMovements([], [mov])).toEqual([{ label: "Tarjeta de Crédito", movements: [mov] }]);
+  });
+
+  it("adds movements to the first card and keeps its details", () => {
+    const national = { used: 1, available: 2, total: 3 };
+    expect(withCardMovements([{ label: "Visa", national }, { label: "Mastercard" }], [mov])).toEqual([
+      { label: "Visa", national, movements: [mov] },
+      { label: "Mastercard", movements: [] },
+    ]);
   });
 });

@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import type { Page } from "puppeteer-core";
-import type { BankMovement, CardOwner } from "./types.js";
+import type { BankMovement, CreditCardBalance, CardOwner } from "./types.js";
 import { CARD_OWNER } from "./types.js";
 
 /**
@@ -245,6 +245,24 @@ export function deduplicateAcrossSources(movements: BankMovement[]): BankMovemen
     if (m.source !== "credit_card_unbilled") return true;
     return !billedKeys.has(`${m.date}|${m.description}|${m.amount}`);
   });
+}
+
+/**
+ * Puts credit card movements inside creditCards, never inside a bank account.
+ * They go to the first card, which is the one banks show by default. If the card
+ * details could not be read, a generic card is created so no movement is lost.
+ */
+export function withCardMovements(
+  cards: CreditCardBalance[],
+  movements: BankMovement[],
+  fallbackLabel = "Tarjeta de Crédito",
+): CreditCardBalance[] | undefined {
+  if (cards.length === 0 && movements.length === 0) return undefined;
+  const [first, ...rest] = cards.length > 0 ? cards : [{ label: fallbackLabel }];
+  return [
+    { ...first, movements: deduplicateMovements(movements) },
+    ...rest.map((card) => ({ ...card, movements: card.movements ?? [] })),
+  ];
 }
 
 // ─── Spinner ──────────────────────────────────────────────────

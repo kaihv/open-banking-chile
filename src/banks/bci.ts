@@ -1,7 +1,7 @@
 import type { Page, Frame } from "puppeteer-core";
 import type { AccountBalance, BankMovement, BankScraper, CreditCardBalance, ScrapeResult, ScraperOptions } from "../types.js";
 import { MOVEMENT_SOURCE, type MovementSource } from "../types.js";
-import { closePopups, delay, formatRut, parseChileanAmount, normalizeDate, deduplicateMovements } from "../utils.js";
+import { closePopups, delay, formatRut, parseChileanAmount, normalizeDate, deduplicateMovements, withCardMovements } from "../utils.js";
 import { runScraper } from "../infrastructure/scraper-runner.js";
 import type { BrowserSession } from "../infrastructure/browser.js";
 import { detect2FA, waitFor2FA } from "../actions/two-factor.js";
@@ -481,6 +481,7 @@ async function scrapeBci(session: BrowserSession, options: ScraperOptions): Prom
   progress("Extrayendo datos de tarjeta de crédito...");
   debugLog.push("6. Navigating to credit cards...");
   const creditCards: CreditCardBalance[] = [];
+  const cardMovements: BankMovement[] = [];
   if (await clickByTitle(page, "Tarjetas")) {
     await delay(3000);
     const cardLabels = await page.evaluate(() => {
@@ -495,7 +496,7 @@ async function scrapeBci(session: BrowserSession, options: ScraperOptions): Prom
         await delay(3000);
         for (const { tab, billingType, source } of TC_COMBINATIONS) {
           const movements = await extractTCMovements(tcFrame, tab, billingType, source, debugLog);
-          allMovements.push(...movements);
+          cardMovements.push(...movements);
         }
       }
 
@@ -525,13 +526,13 @@ async function scrapeBci(session: BrowserSession, options: ScraperOptions): Prom
   }
 
   const deduplicated = deduplicateMovements(allMovements);
-  debugLog.push(`  Total: ${deduplicated.length} unique movements`);
-  progress(`Listo — ${deduplicated.length} movimientos totales`);
+  debugLog.push(`  Total: ${deduplicated.length} account + ${cardMovements.length} TC movements`);
+  progress(`Listo — ${deduplicated.length + cardMovements.length} movimientos totales`);
   await doSave(page, "06-final");
   const ss = doScreenshots ? (await page.screenshot({ encoding: "base64" })) as string : undefined;
 
   const accounts: AccountBalance[] = [{ balance, movements: deduplicated }];
-  return { success: true, bank, accounts, creditCards: creditCards.length > 0 ? creditCards : undefined, screenshot: ss, debug: debugLog.join("\n") };
+  return { success: true, bank, accounts, creditCards: withCardMovements(creditCards, cardMovements), screenshot: ss, debug: debugLog.join("\n") };
 }
 
 // ─── Export ──────────────────────────────────────────────────────

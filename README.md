@@ -258,6 +258,8 @@ if (result.success) {
 }
 ```
 
+Todos los bancos usan el mismo formato: cada cuenta es una entrada de `accounts` y cada tarjeta una de `creditCards`. Los movimientos de tarjeta nunca se mezclan con los de una cuenta.
+
 ### Campo `source`
 
 Cada movimiento incluye un campo `source` que indica su origen:

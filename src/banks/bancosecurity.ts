@@ -376,7 +376,7 @@ async function scrapeBancoSecurity(session: BrowserSession, options: ScraperOpti
   progress("Ingresando RUT...");
   if (!(await fillRut(page, rut, LOGIN_SELECTORS))) {
     const ss = await page.screenshot({ encoding: "base64" });
-    return { success: false, bank, movements: [], error: "No se encontró campo de RUT", screenshot: ss as string, debug: debugLog.join("\n") };
+    return { success: false, bank, accounts: [], error: "No se encontró campo de RUT", screenshot: ss as string, debug: debugLog.join("\n") };
   }
   await delay(800);
 
@@ -384,7 +384,7 @@ async function scrapeBancoSecurity(session: BrowserSession, options: ScraperOpti
   debugLog.push("4. Filling password...");
   if (!(await fillPassword(page, password, LOGIN_SELECTORS))) {
     const ss = await page.screenshot({ encoding: "base64" });
-    return { success: false, bank, movements: [], error: "No se encontró campo de clave", screenshot: ss as string, debug: debugLog.join("\n") };
+    return { success: false, bank, accounts: [], error: "No se encontró campo de clave", screenshot: ss as string, debug: debugLog.join("\n") };
   }
   await delay(800);
 
@@ -404,7 +404,7 @@ async function scrapeBancoSecurity(session: BrowserSession, options: ScraperOpti
   const loginError = await detectLoginError(page);
   if (loginError) {
     const ss = await page.screenshot({ encoding: "base64" });
-    return { success: false, bank, movements: [], error: `Error del banco: ${loginError}`, screenshot: ss as string, debug: debugLog.join("\n") };
+    return { success: false, bank, accounts: [], error: `Error del banco: ${loginError}`, screenshot: ss as string, debug: debugLog.join("\n") };
   }
 
   // Check if we're still on the login page (login failed) vs on the dashboard (login OK)
@@ -420,7 +420,7 @@ async function scrapeBancoSecurity(session: BrowserSession, options: ScraperOpti
       visibleText.includes("clave dinámica");
     if (is2FA) {
       const ss = await page.screenshot({ encoding: "base64" });
-      return { success: false, bank, movements: [], error: "El banco pide 2FA. No automatizable.", screenshot: ss as string, debug: debugLog.join("\n") };
+      return { success: false, bank, accounts: [], error: "El banco pide 2FA. No automatizable.", screenshot: ss as string, debug: debugLog.join("\n") };
     }
   }
 
@@ -460,8 +460,7 @@ async function scrapeBancoSecurity(session: BrowserSession, options: ScraperOpti
   return {
     success: true,
     bank,
-    movements,
-    balance,
+    accounts: [{ balance, movements }],
     debug: debugLog.join("\n"),
   };
 }

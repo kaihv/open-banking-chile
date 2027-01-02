@@ -21,8 +21,10 @@ async function scrape(options: ScraperOptions): Promise<ScrapeResult> {
   return {
     success: true,
     bank: "mi-banco",
-    movements: [...],
-    balance: 1234567,
+    // Una entrada por cuenta
+    accounts: [{ label: "Cuenta Corriente 123", balance: 1234567, movements: [...] }],
+    // Los movimientos de tarjeta van aquí, nunca dentro de accounts (ver withCardMovements en utils.ts)
+    creditCards: [{ label: "Visa ****1234", movements: [...] }],
   };
 }
 
@@ -92,8 +94,8 @@ interface ScraperOptions {
 interface ScrapeResult {
   success: boolean;
   bank: string;              // ID del banco
-  movements: BankMovement[]; // Movimientos extraídos
-  balance?: number;          // Saldo actual
+  accounts?: AccountBalance[];      // Cuentas: label, balance y movements
+  creditCards?: CreditCardBalance[]; // Tarjetas: label, cupos y movements
   error?: string;            // Error si falló
   screenshot?: string;       // Screenshot base64 (debug)
   debug?: string;            // Log paso a paso
